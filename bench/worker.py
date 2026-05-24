@@ -17,6 +17,7 @@ from urllib.request import Request, urlopen
 #  HTTP helpers                                                        #
 # ------------------------------------------------------------------ #
 
+
 def api_get(api_port: int, path: str, timeout: float = 2.0) -> dict | None:
     try:
         with urlopen(f"http://127.0.0.1:{api_port}{path}", timeout=timeout) as r:
@@ -25,12 +26,13 @@ def api_get(api_port: int, path: str, timeout: float = 2.0) -> dict | None:
         return None
 
 
-def api_post(api_port: int, path: str, body: dict,
-             timeout: float = 3.0) -> tuple[bool, float]:
+def api_post(
+    api_port: int, path: str, body: dict, timeout: float = 3.0
+) -> tuple[bool, float]:
     """POST body to a peer's control API. Returns (success, latency_ms)."""
     try:
         data = json.dumps(body).encode()
-        req  = Request(
+        req = Request(
             f"http://127.0.0.1:{api_port}{path}",
             data=data,
             headers={"Content-Type": "application/json"},
@@ -52,21 +54,28 @@ def random_payload(size: int) -> str:
 #  Load worker                                                         #
 # ------------------------------------------------------------------ #
 
+
 class BenchmarkWorker:
-    def __init__(self, sender_id: str, api_port: int,
-                 target_ids: list[str], rate: float,
-                 duration: float, payload_size: int):
-        self.sender_id    = sender_id
-        self.api_port     = api_port
-        self.target_ids   = target_ids
-        self.rate         = rate
-        self.duration     = duration
+    def __init__(
+        self,
+        sender_id: str,
+        api_port: int,
+        target_ids: list[str],
+        rate: float,
+        duration: float,
+        payload_size: int,
+    ):
+        self.sender_id = sender_id
+        self.api_port = api_port
+        self.target_ids = target_ids
+        self.rate = rate
+        self.duration = duration
         self.payload_size = payload_size
 
         self.latencies: list[float] = []
-        self.sent   = 0
+        self.sent = 0
         self.errors = 0
-        self._stop  = threading.Event()
+        self._stop = threading.Event()
 
     def run(self):
         interval = 1.0 / self.rate
@@ -76,10 +85,14 @@ class BenchmarkWorker:
             t_start = time.perf_counter()
 
             target_id = random.choice(self.target_ids)
-            ok, latency_ms = api_post(self.api_port, "/send", {
-                "target_id": target_id,
-                "text": random_payload(self.payload_size),
-            })
+            ok, latency_ms = api_post(
+                self.api_port,
+                "/send",
+                {
+                    "target_id": target_id,
+                    "text": random_payload(self.payload_size),
+                },
+            )
 
             if ok and latency_ms >= 0:
                 self.latencies.append(latency_ms)
@@ -93,16 +106,23 @@ class BenchmarkWorker:
 
     def stats(self) -> dict:
         if not self.latencies:
-            return {"sent": 0, "errors": self.errors,
-                    "mean": 0, "p50": 0, "p95": 0, "p99": 0, "throughput": 0}
+            return {
+                "sent": 0,
+                "errors": self.errors,
+                "mean": 0,
+                "p50": 0,
+                "p95": 0,
+                "p99": 0,
+                "throughput": 0,
+            }
         lat = sorted(self.latencies)
-        n   = len(lat)
+        n = len(lat)
         return {
-            "sent":       self.sent,
-            "errors":     self.errors,
-            "mean":       round(statistics.mean(lat), 3),
-            "p50":        round(lat[int(n * 0.50)], 3),
-            "p95":        round(lat[int(n * 0.95)], 3),
-            "p99":        round(lat[min(int(n * 0.99), n - 1)], 3),
+            "sent": self.sent,
+            "errors": self.errors,
+            "mean": round(statistics.mean(lat), 3),
+            "p50": round(lat[int(n * 0.50)], 3),
+            "p95": round(lat[int(n * 0.95)], 3),
+            "p99": round(lat[min(int(n * 0.99), n - 1)], 3),
             "throughput": round(self.sent / self.duration, 2),
         }
