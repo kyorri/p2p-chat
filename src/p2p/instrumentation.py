@@ -20,17 +20,25 @@ from prometheus_client import start_http_server
 _propagator = TraceContextTextMapPropagator()
 
 
-def setup_telemetry(peer_id: str, prometheus_port: int = 9464,
-                    otlp_endpoint: str = "http://localhost:4317"):
-    resource = Resource.create({
-        "service.name": "p2p-chat",
-        "peer.id": peer_id,
-    })
+def setup_telemetry(
+    peer_id: str,
+    prometheus_port: int = 9464,
+    otlp_endpoint: str = "http://localhost:4317",
+):
+    resource = Resource.create(
+        {
+            "service.name": "p2p-chat",
+            "peer.id": peer_id,
+        }
+    )
 
     # ── Tracing ──────────────────────────────────────────────────────── #
     tracer_provider = TracerProvider(resource=resource)
     tracer_provider.add_span_processor(
-        BatchSpanProcessor(OTLPSpanExporter(endpoint=otlp_endpoint, insecure=True))
+        BatchSpanProcessor(
+            OTLPSpanExporter(endpoint=otlp_endpoint, insecure=True),
+            schedule_delay_millis=2000,  # flush every 2 s (was 5 s default)
+        )
     )
     trace.set_tracer_provider(tracer_provider)
 
@@ -39,7 +47,7 @@ def setup_telemetry(peer_id: str, prometheus_port: int = 9464,
 
     otlp_reader = PeriodicExportingMetricReader(
         OTLPMetricExporter(endpoint=otlp_endpoint, insecure=True),
-        export_interval_millis=5000,
+        export_interval_millis=2000,  # was 5000
     )
 
     meter_provider = MeterProvider(

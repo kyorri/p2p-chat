@@ -10,7 +10,7 @@ exporters:
   prometheus:
     endpoint: "0.0.0.0:8889"
   otlp/jaeger:
-    endpoint: "jaeger:4317"
+    endpoint: "host.docker.internal:4319"
     tls:
       insecure: true
   debug:

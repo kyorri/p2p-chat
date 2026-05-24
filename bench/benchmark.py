@@ -1,30 +1,41 @@
 """
 benchmark.py
 ------------
-Benchmarking script for the P2P chat application.
+Benchmark runner for the P2P chat application.
+Spawns peer subprocesses, meshes them, drives load, and reports results.
 
 Usage:
-  python benchmark.py --peers 4 --rate 5 --duration 30
-  python benchmark.py --sweep 2,4,8 --rate 5 --duration 20
+  python bench/benchmark.py --peers 4 --rate 5 --duration 30
+  python bench/benchmark.py --sweep 2,4,8 --rate 5 --duration 20
 """
 
 import argparse
 import json
 import os
-import random
 import signal
-import statistics
-import string
 import subprocess
 import sys
 import time
 import threading
-from urllib.request import urlopen, Request
 
+from worker import api_get, api_post, BenchmarkWorker
 
-BASE_PEER_PORT = 7100  # TCP chat ports
-BASE_API_PORT = 8100  # HTTP control API ports
-BASE_PROM_PORT = 9500  # Prometheus metrics ports
+# ------------------------------------------------------------------ #
+#  Paths                                                               #
+# ------------------------------------------------------------------ #
+
+# peer package lives at  <repo-root>/src/p2p  - resolve relative to this file
+_BENCH_DIR = os.path.dirname(os.path.abspath(__file__))
+_REPO_ROOT = os.path.dirname(_BENCH_DIR)
+_SRC_DIR = os.path.join(_REPO_ROOT, "src")
+
+# ------------------------------------------------------------------ #
+#  Default ports                                                       #
+# ------------------------------------------------------------------ #
+
+BASE_PEER_PORT = 7100
+BASE_API_PORT = 8100
+BASE_PROM_PORT = 9500
 OTLP_ENDPOINT = "http://localhost:4317"
 
 
@@ -41,9 +52,7 @@ def _kill_ports(ports: set):
             with open(path) as f:
                 for line in f.readlines()[1:]:
                     parts = line.split()
-                    if len(parts) < 10:
-                        continue
-                    if parts[3] != "0A":
+                    if len(parts) < 10 or parts[3] != "0A":
                         continue
                     port_num = int(parts[1].split(":")[-1], 16)
                     if port_num in ports:
@@ -62,56 +71,12 @@ def _kill_ports(ports: set):
             for fd in os.listdir(fd_dir):
                 try:
                     link = os.readlink(f"{fd_dir}/{fd}")
-                    if link.startswith("socket:["):
-                        inode = link[8:-1]
-                        if inode in listening:
-                            os.kill(int(pid), 9)
+                    if link.startswith("socket:[") and link[8:-1] in listening:
+                        os.kill(int(pid), 9)
                 except (OSError, PermissionError):
                     pass
         except (OSError, PermissionError):
             pass
-
-
-# ------------------------------------------------------------------ #
-#  HTTP control API helpers                                            #
-# ------------------------------------------------------------------ #
-
-
-def api_get(api_port: int, path: str, timeout: float = 2.0) -> dict | None:
-    try:
-        url = f"http://127.0.0.1:{api_port}{path}"
-        with urlopen(url, timeout=timeout) as r:
-            return json.loads(r.read())
-    except Exception:
-        return None
-
-
-def api_post(
-    api_port: int, path: str, body: dict, timeout: float = 3.0
-) -> tuple[bool, float]:
-    """
-    POST body to the peer's control API.
-    Returns (success, latency_ms).
-    """
-    try:
-        data = json.dumps(body).encode()
-        req = Request(
-            f"http://127.0.0.1:{api_port}{path}",
-            data=data,
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
-        t0 = time.perf_counter()
-        with urlopen(req, timeout=timeout) as r:
-            resp = json.loads(r.read())
-            latency_ms = (time.perf_counter() - t0) * 1000
-            return resp.get("ok", False), latency_ms
-    except Exception:
-        return False, -1.0
-
-
-def random_payload(size: int) -> str:
-    return "".join(random.choices(string.ascii_letters + string.digits, k=size))
 
 
 # ------------------------------------------------------------------ #
@@ -126,12 +91,10 @@ def start_peer_process(
     prom_port: int,
     otlp: str = OTLP_ENDPOINT,
 ) -> subprocess.Popen:
-    source_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "src")
-    peer_script = os.path.join(source_dir, "peer.py")
-
     cmd = [
         sys.executable,
-        peer_script,
+        "-m",
+        "p2p",
         "--id",
         peer_id,
         "--port",
@@ -144,16 +107,18 @@ def start_peer_process(
         otlp,
         "--no-cli",
     ]
+    env = os.environ.copy()
+    env["PYTHONPATH"] = _SRC_DIR + os.pathsep + env.get("PYTHONPATH", "")
     return subprocess.Popen(
         cmd,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
+        env=env,
     )
 
 
 def wait_for_peer_ready(api_port: int, timeout: float = 25.0) -> bool:
-    """Poll GET /ready until peer responds."""
     deadline = time.time() + timeout
     while time.time() < deadline:
         result = api_get(api_port, "/ready", timeout=1.0)
@@ -170,7 +135,7 @@ def mesh_peers(n: int, base_tcp: int, base_api: int, retries: int = 3):
             if i == j:
                 continue
             for _ in range(retries):
-                result = api_post(
+                ok, _ = api_post(
                     base_api + i,
                     "/announce",
                     {
@@ -178,89 +143,10 @@ def mesh_peers(n: int, base_tcp: int, base_api: int, retries: int = 3):
                         "port": base_tcp + j,
                     },
                 )
-                if result[0]:
+                if ok:
                     break
                 time.sleep(0.1)
     time.sleep(1.5)
-
-
-# ------------------------------------------------------------------ #
-#  Load generation                                                     #
-# ------------------------------------------------------------------ #
-
-
-class BenchmarkWorker:
-    def __init__(
-        self,
-        sender_id: str,
-        api_port: int,
-        target_ids: list[str],
-        rate: float,
-        duration: float,
-        payload_size: int,
-    ):
-        self.sender_id = sender_id
-        self.api_port = api_port
-        self.target_ids = target_ids
-        self.rate = rate
-        self.duration = duration
-        self.payload_size = payload_size
-
-        self.latencies: list[float] = []
-        self.sent = 0
-        self.errors = 0
-        self._stop = threading.Event()
-
-    def run(self):
-        interval = 1.0 / self.rate
-        deadline = time.time() + self.duration
-
-        while time.time() < deadline and not self._stop.is_set():
-            t_start = time.perf_counter()
-
-            target_id = random.choice(self.target_ids)
-            ok, latency_ms = api_post(
-                self.api_port,
-                "/send",
-                {
-                    "target_id": target_id,
-                    "text": random_payload(self.payload_size),
-                },
-            )
-
-            if ok and latency_ms >= 0:
-                self.latencies.append(latency_ms)
-                self.sent += 1
-            else:
-                self.errors += 1
-
-            elapsed = time.perf_counter() - t_start
-            remaining = interval - elapsed
-            if remaining > 0:
-                time.sleep(remaining)
-
-    def stats(self) -> dict:
-        if not self.latencies:
-            return {
-                "sent": 0,
-                "errors": self.errors,
-                "p50": 0,
-                "p95": 0,
-                "p99": 0,
-                "mean": 0,
-                "throughput": 0,
-            }
-        lat = sorted(self.latencies)
-        n = len(lat)
-        return {
-            "sent": self.sent,
-            "errors": self.errors,
-            "mean": round(statistics.mean(lat), 3),
-            "p50": round(lat[int(n * 0.50)], 3),
-            "p95": round(lat[int(n * 0.95)], 3),
-            "p99": round(lat[min(int(n * 0.99), n - 1)], 3),
-            "throughput": round(self.sent / self.duration, 2),
-        }
 
 
 # ------------------------------------------------------------------ #
@@ -289,7 +175,9 @@ def run_benchmark(
     # 1. Kill lingering processes
     print("  Cleaning up...")
     subprocess.run(
-        ["pkill", "-f", "peer.py"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+        ["pkill", "-f", "p2p.__main__"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
     )
     time.sleep(0.5)
     all_ports = set(
@@ -317,16 +205,17 @@ def run_benchmark(
             f"  prom:{base_prom_port + i}"
         )
 
-    # 3. Wait for all peers to be ready via /ready endpoint
+    # 3. Wait for all peers to be ready
     print(f"\n  Waiting for {n_peers} peers...")
     time.sleep(1.0)
     for i in range(n_peers):
         print(f"    peer-{i} ...", end="", flush=True)
         ok = wait_for_peer_ready(base_api_port + i, timeout=25.0)
+        print(" ready" if ok else " TIMEOUT")
         if not ok:
             for p in processes:
                 try:
-                    out, err = p.communicate(timeout=1)
+                    _, err = p.communicate(timeout=1)
                     if err:
                         print(f"  [peer-{i} stderr] {err.decode()[:800]}")
                 except Exception:
@@ -334,24 +223,18 @@ def run_benchmark(
                 p.terminate()
             return {}
 
-        print(" ready" if ok else " TIMEOUT")
-        if not ok:
-            for p in processes:
-                p.terminate()
-            return {}
-
-    # 4. Mesh all peers
+    # 4. Mesh
     print(f"\n  Meshing {n_peers} peers...")
     mesh_peers(n_peers, base_peer_port, base_api_port)
     print("  Mesh complete.\n")
 
-    # 5. Verify each peer knows all others
+    # 5. Verify topology
     for i in range(n_peers):
         result = api_get(base_api_port + i, "/peers")
         known = result.get("peers", []) if result else []
         print(f"  peer-{i} knows: {known}")
 
-    # 6. Launch worker threads
+    # 6. Launch workers
     workers = []
     threads = []
     for i in range(n_peers):
@@ -393,7 +276,9 @@ def run_benchmark(
         t.join()
     print()
 
-    # 8. Aggregate
+    # 8. Aggregate stats
+    import statistics as _stats
+
     all_latencies: list[float] = []
     total_sent = total_errors = 0
     for w in workers:
@@ -414,7 +299,7 @@ def run_benchmark(
         n = len(lat)
         result.update(
             {
-                "mean_ms": round(statistics.mean(lat), 3),
+                "mean_ms": round(_stats.mean(lat), 3),
                 "p50_ms": round(lat[int(n * 0.50)], 3),
                 "p95_ms": round(lat[int(n * 0.95)], 3),
                 "p99_ms": round(lat[min(int(n * 0.99), n - 1)], 3),
@@ -502,7 +387,12 @@ def main():
     parser.add_argument("--rate", type=float, default=5.0)
     parser.add_argument("--duration", type=float, default=30.0)
     parser.add_argument("--payload-size", type=int, default=32)
-    parser.add_argument("--sweep", type=str, default=None, help="e.g. 2,4,8")
+    parser.add_argument(
+        "--sweep",
+        type=str,
+        default=None,
+        help="Comma-separated peer counts, e.g. 2,4,8",
+    )
     parser.add_argument("--base-port", type=int, default=BASE_PEER_PORT)
     parser.add_argument("--base-api", type=int, default=BASE_API_PORT)
     parser.add_argument("--base-prom", type=int, default=BASE_PROM_PORT)
@@ -524,11 +414,7 @@ def main():
 
     if args.sweep:
         counts = [int(x.strip()) for x in args.sweep.split(",")]
-        results = []
-        for n in counts:
-            r = run_benchmark(n_peers=n, **kwargs)
-            results.append(r)
-            time.sleep(2.0)
+        results = [run_benchmark(n_peers=n, **kwargs) for n in counts]
         print_summary_table(results)
         save_results(results, args.output)
     else:
