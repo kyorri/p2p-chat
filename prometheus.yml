@@ -1,0 +1,29 @@
+global:
+  scrape_interval: 2s
+  evaluation_interval: 2s
+
+scrape_configs:
+  - job_name: "otel-collector"
+    static_configs:
+      - targets: ["localhost:8888"]
+
+  - job_name: "p2p-peers"
+    scrape_interval: 2s
+    static_configs:
+      - targets:
+          - "localhost:9464"
+          - "localhost:9465"
+          - "localhost:9466"
+          - "localhost:9467"
+          - "localhost:9500"
+          - "localhost:9501"
+          - "localhost:9502"
+          - "localhost:9503"
+          - "localhost:9504"
+          - "localhost:9505"
+          - "localhost:9506"
+          - "localhost:9507"
+          - "localhost:9508"
+          - "localhost:9509"
+          - "localhost:9510"
+          - "localhost:9511"
