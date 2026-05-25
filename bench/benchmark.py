@@ -24,7 +24,6 @@ from worker import api_get, api_post, BenchmarkWorker
 #  Paths                                                               #
 # ------------------------------------------------------------------ #
 
-# peer package lives at  <repo-root>/src/p2p  - resolve relative to this file
 _BENCH_DIR = os.path.dirname(os.path.abspath(__file__))
 _REPO_ROOT = os.path.dirname(_BENCH_DIR)
 _SRC_DIR = os.path.join(_REPO_ROOT, "src")

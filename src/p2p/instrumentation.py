@@ -32,7 +32,7 @@ def setup_telemetry(
         }
     )
 
-    # ── Tracing ──────────────────────────────────────────────────────── #
+    # -- Tracing -------------------------------------------------------- #
     tracer_provider = TracerProvider(resource=resource)
     tracer_provider.add_span_processor(
         BatchSpanProcessor(
@@ -42,7 +42,7 @@ def setup_telemetry(
     )
     trace.set_tracer_provider(tracer_provider)
 
-    # ── Metrics ──────────────────────────────────────────────────────── #
+    # -- Metrics -------------------------------------------------------- #
     prom_reader = PrometheusMetricReader()
 
     otlp_reader = PeriodicExportingMetricReader(
