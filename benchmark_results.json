@@ -1,0 +1,54 @@
+[
+  {
+    "n_peers": 2,
+    "rate": 50.0,
+    "duration": 120.0,
+    "payload_size": 32,
+    "total_sent": 11863,
+    "total_errors": 0,
+    "mean_ms": 2.66,
+    "p50_ms": 2.457,
+    "p95_ms": 4.064,
+    "p99_ms": 5.326,
+    "throughput_mps": 98.86
+  },
+  {
+    "n_peers": 4,
+    "rate": 50.0,
+    "duration": 120.0,
+    "payload_size": 32,
+    "total_sent": 23723,
+    "total_errors": 0,
+    "mean_ms": 2.623,
+    "p50_ms": 2.333,
+    "p95_ms": 4.151,
+    "p99_ms": 5.976,
+    "throughput_mps": 197.69
+  },
+  {
+    "n_peers": 8,
+    "rate": 50.0,
+    "duration": 120.0,
+    "payload_size": 32,
+    "total_sent": 47362,
+    "total_errors": 0,
+    "mean_ms": 2.559,
+    "p50_ms": 2.01,
+    "p95_ms": 4.551,
+    "p99_ms": 12.192,
+    "throughput_mps": 394.68
+  },
+  {
+    "n_peers": 16,
+    "rate": 50.0,
+    "duration": 120.0,
+    "payload_size": 32,
+    "total_sent": 89520,
+    "total_errors": 0,
+    "mean_ms": 6.575,
+    "p50_ms": 1.831,
+    "p95_ms": 28.354,
+    "p99_ms": 39.961,
+    "throughput_mps": 746.0
+  }
+]

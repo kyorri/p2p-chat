@@ -35,7 +35,8 @@ _SRC_DIR = os.path.join(_REPO_ROOT, "src")
 BASE_PEER_PORT = 7100
 BASE_API_PORT = 8100
 BASE_PROM_PORT = 9500
-OTLP_ENDPOINT = "http://localhost:4317"
+# For WSL 2: use host.docker.internal to reach Docker containers from WSL
+OTLP_ENDPOINT = "http://host.docker.internal:4317"
 
 
 # ------------------------------------------------------------------ #
@@ -392,6 +393,12 @@ def main():
         default=None,
         help="Comma-separated peer counts, e.g. 2,4,8",
     )
+    parser.add_argument(
+        "--sweep-delay",
+        type=float,
+        default=30.0,
+        help="Delay (seconds) between sweep iterations",
+    )
     parser.add_argument("--base-port", type=int, default=BASE_PEER_PORT)
     parser.add_argument("--base-api", type=int, default=BASE_API_PORT)
     parser.add_argument("--base-prom", type=int, default=BASE_PROM_PORT)
@@ -413,7 +420,13 @@ def main():
 
     if args.sweep:
         counts = [int(x.strip()) for x in args.sweep.split(",")]
-        results = [run_benchmark(n_peers=n, **kwargs) for n in counts]
+        results = []
+        for i, n in enumerate(counts):
+            results.append(run_benchmark(n_peers=n, **kwargs))
+            # Add delay between iterations (but not after the last one)
+            if i < len(counts) - 1 and args.sweep_delay > 0:
+                print(f"\n  Waiting {args.sweep_delay}s before next sweep...\n")
+                time.sleep(args.sweep_delay)
         print_summary_table(results)
         save_results(results, args.output)
     else:

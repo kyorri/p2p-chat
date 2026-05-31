@@ -5,25 +5,21 @@ global:
 scrape_configs:
   - job_name: "otel-collector"
     static_configs:
-      - targets: ["localhost:8888"]
+      - targets: ["otel-collector:8889"]  # Fixed: was 8888, should be 8889
 
   - job_name: "p2p-peers"
     scrape_interval: 2s
     static_configs:
       - targets:
-          - "localhost:9464"
-          - "localhost:9465"
-          - "localhost:9466"
-          - "localhost:9467"
-          - "localhost:9500"
-          - "localhost:9501"
-          - "localhost:9502"
-          - "localhost:9503"
-          - "localhost:9504"
-          - "localhost:9505"
-          - "localhost:9506"
-          - "localhost:9507"
-          - "localhost:9508"
-          - "localhost:9509"
-          - "localhost:9510"
-          - "localhost:9511"
+          - "host.docker.internal:9500"
+          - "host.docker.internal:9501"
+          - "host.docker.internal:9502"
+          - "host.docker.internal:9503"
+          - "host.docker.internal:9504"
+          - "host.docker.internal:9505"
+          - "host.docker.internal:9506"
+          - "host.docker.internal:9507"
+          - "host.docker.internal:9508"
+          - "host.docker.internal:9509"
+          - "host.docker.internal:9510"
+          - "host.docker.internal:9511"

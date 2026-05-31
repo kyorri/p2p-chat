@@ -3,12 +3,12 @@ apiVersion: 1
 datasources:
   - name: Prometheus
     type: prometheus
-    uid: PBFA97CFB590B2093
-    # Prometheus runs with host networking, so Grafana reaches it
-    # via the Docker bridge gateway (172.17.0.1 is the default).
-    # If this doesn't work, run:
-    #   docker network inspect p2p-chat_p2p-net | grep Gateway
-    # and replace the IP below.
-    url: http://172.17.0.1:9090
-    isDefault: true
     access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    editable: true
+  - name: Jaeger
+    type: jaeger
+    access: proxy
+    url: http://jaeger:16686
+    editable: true
